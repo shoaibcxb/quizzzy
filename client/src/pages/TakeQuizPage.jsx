@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import api from "../api/client";
+import { supabase } from "../lib/supabase";
 
 const TakeQuizPage = () => {
   const { id } = useParams();
@@ -12,14 +12,41 @@ const TakeQuizPage = () => {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    api
-      .get(`/quizzes/${id}`)
-      .then((response) => {
-        setQuiz(response.data.quiz);
-        setAnswers(new Array(response.data.quiz.questions.length).fill(0));
-      })
-      .catch((err) => setError(err.response?.data?.message || "Unable to load quiz"))
-      .finally(() => setLoading(false));
+    const fetchQuiz = async () => {
+      try {
+        const { data, error: quizError } = await supabase
+          .from("quizzes")
+          .select("id,title,description,is_public,owner_id,questions(id,prompt,choices(id,choice_text,is_correct))")
+          .eq("id", id)
+          .single();
+
+        if (quizError) {
+          throw quizError;
+        }
+
+        const mappedQuiz = {
+          ...data,
+          questions: (data.questions || []).map((question) => ({
+            id: question.id,
+            prompt: question.prompt,
+            choices: (question.choices || []).map((choice) => ({
+              id: choice.id,
+              choiceText: choice.choice_text,
+              isCorrect: choice.is_correct,
+            })),
+          })),
+        };
+
+        setQuiz(mappedQuiz);
+        setAnswers(new Array(mappedQuiz.questions.length).fill(null));
+      } catch (err) {
+        setError(err.message || "Unable to load quiz");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchQuiz();
   }, [id]);
 
   const submitQuiz = async (event) => {
@@ -27,10 +54,59 @@ const TakeQuizPage = () => {
     setSubmitting(true);
     setError("");
     try {
-      const response = await api.post(`/quizzes/${id}/attempt`, { answers });
-      setResult(response.data.result);
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+      if (userError || !user) {
+        throw new Error("You must be logged in");
+      }
+
+      const answered = quiz.questions.map((question, qIndex) => {
+        const selectedChoiceIndex = answers[qIndex];
+        const selectedChoice = question.choices[selectedChoiceIndex];
+        return {
+          questionId: question.id,
+          selectedChoiceId: selectedChoice?.id || null,
+          isCorrect: Boolean(selectedChoice?.isCorrect),
+        };
+      });
+
+      const score = answered.filter((item) => item.isCorrect).length;
+      const totalQuestions = quiz.questions.length;
+      const percentage = totalQuestions > 0 ? Math.round((score / totalQuestions) * 100) : 0;
+
+      const { data: attempt, error: attemptError } = await supabase
+        .from("attempts")
+        .insert({
+          quiz_id: quiz.id,
+          participant_id: user.id,
+          score,
+          total_questions: totalQuestions,
+          percentage,
+        })
+        .select("id")
+        .single();
+
+      if (attemptError) {
+        throw attemptError;
+      }
+
+      const payload = answered.map((item) => ({
+        attempt_id: attempt.id,
+        question_id: item.questionId,
+        selected_choice_id: item.selectedChoiceId,
+        is_correct: item.isCorrect,
+      }));
+
+      const { error: answersError } = await supabase.from("attempt_answers").insert(payload);
+      if (answersError) {
+        throw answersError;
+      }
+
+      setResult({ score, totalQuestions, percentage });
     } catch (err) {
-      setError(err.response?.data?.message || "Unable to submit quiz");
+      setError(err.message || "Unable to submit quiz");
     } finally {
       setSubmitting(false);
     }
@@ -62,7 +138,7 @@ const TakeQuizPage = () => {
                     setAnswers((prev) => prev.map((value, i) => (i === qIndex ? cIndex : value)))
                   }
                 />
-                {choice}
+                {choice.choiceText}
               </label>
             ))}
           </section>

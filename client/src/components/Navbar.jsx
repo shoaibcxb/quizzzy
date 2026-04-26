@@ -33,7 +33,7 @@ const Navbar = () => {
           </button>
           {isAuthenticated ? (
             <>
-              <span className="user-meta">{user?.name}</span>
+              <span className="user-meta">{user?.user_metadata?.full_name || user?.email}</span>
               <button className="button" onClick={handleLogout} type="button">
                 Logout
               </button>

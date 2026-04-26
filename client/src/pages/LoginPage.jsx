@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import api from "../api/client";
 import { useAuth } from "../context/AuthContext";
+
+const getErrorMessage = (error, fallback) => error?.message || error?.response?.data?.message || fallback;
 
 const LoginPage = () => {
   const [form, setForm] = useState({ email: "", password: "" });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const { login } = useAuth();
+  const { loginWithPassword } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (event) => {
@@ -15,11 +16,10 @@ const LoginPage = () => {
     setError("");
     setSubmitting(true);
     try {
-      const response = await api.post("/auth/login", form);
-      login(response.data);
+      await loginWithPassword(form);
       navigate("/");
     } catch (err) {
-      setError(err.response?.data?.message || "Unable to login");
+      setError(getErrorMessage(err, "Unable to login"));
     } finally {
       setSubmitting(false);
     }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import api from "../api/client";
+import { supabase } from "../lib/supabase";
 
 const QuizListPage = () => {
   const [quizzes, setQuizzes] = useState([]);
@@ -8,11 +8,43 @@ const QuizListPage = () => {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api
-      .get("/quizzes")
-      .then((response) => setQuizzes(response.data.quizzes))
-      .catch((err) => setError(err.response?.data?.message || "Unable to load quizzes"))
-      .finally(() => setLoading(false));
+    const fetchQuizzes = async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (!user) {
+          throw new Error("You must be logged in");
+        }
+
+        const { data, error: fetchError } = await supabase
+          .from("quizzes")
+          .select("id,title,description,is_public,owner_id,created_at,profiles(full_name),questions(id)")
+          .or(`is_public.eq.true,owner_id.eq.${user.id}`)
+          .order("created_at", { ascending: false });
+
+        if (fetchError) {
+          throw fetchError;
+        }
+
+        setQuizzes(
+          (data || []).map((quiz) => ({
+            id: quiz.id,
+            title: quiz.title,
+            description: quiz.description,
+            ownerName: quiz.profiles?.full_name || "Unknown",
+            questionCount: quiz.questions?.length || 0,
+          }))
+        );
+      } catch (err) {
+        setError(err.message || "Unable to load quizzes");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchQuizzes();
   }, []);
 
   if (loading) {
@@ -29,7 +61,7 @@ const QuizListPage = () => {
             <h3>{quiz.title}</h3>
             <p>{quiz.description}</p>
             <p>
-              <strong>Creator:</strong> {quiz.owner.name}
+              <strong>Creator:</strong> {quiz.ownerName}
             </p>
             <p>
               <strong>Questions:</strong> {quiz.questionCount}

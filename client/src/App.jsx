@@ -7,6 +7,7 @@ import QuizListPage from "./pages/QuizListPage";
 import CreateQuizPage from "./pages/CreateQuizPage";
 import TakeQuizPage from "./pages/TakeQuizPage";
 import DashboardPage from "./pages/DashboardPage";
+import AuthCallbackPage from "./pages/AuthCallbackPage";
 
 const App = () => (
   <>
@@ -15,6 +16,7 @@ const App = () => (
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/auth/callback" element={<AuthCallbackPage />} />
         <Route
           path="/"
           element={

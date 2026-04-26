@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import api from "../api/client";
+import { supabase } from "../lib/supabase";
 
 const DashboardPage = () => {
   const [dashboard, setDashboard] = useState(null);
@@ -8,21 +8,97 @@ const DashboardPage = () => {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api
-      .get("/dashboard")
-      .then((response) => setDashboard(response.data))
-      .catch((err) => setError(err.response?.data?.message || "Unable to load dashboard"));
+    const fetchDashboard = async () => {
+      try {
+        const {
+          data: { user },
+          error: userError,
+        } = await supabase.auth.getUser();
+        if (userError || !user) {
+          throw new Error("You must be logged in");
+        }
+
+        const { data: quizzes, error: quizzesError } = await supabase
+          .from("quizzes")
+          .select("id,title,description,is_public,attempts(id,percentage)")
+          .eq("owner_id", user.id)
+          .order("created_at", { ascending: false });
+
+        if (quizzesError) {
+          throw quizzesError;
+        }
+
+        const mapped = (quizzes || []).map((quiz) => {
+          const totalAttempts = quiz.attempts?.length || 0;
+          const averageScorePercentage = totalAttempts
+            ? Math.round(quiz.attempts.reduce((sum, row) => sum + row.percentage, 0) / totalAttempts)
+            : 0;
+          return {
+            id: quiz.id,
+            title: quiz.title,
+            description: quiz.description,
+            totalAttempts,
+            averageScorePercentage,
+          };
+        });
+
+        setDashboard({ quizzes: mapped });
+      } catch (err) {
+        setError(err.message || "Unable to load dashboard");
+      }
+    };
+
+    fetchDashboard();
   }, []);
 
   const loadResults = async (quizId) => {
     setSelectedQuizId(quizId);
     setError("");
     try {
-      const response = await api.get(`/quizzes/${quizId}/results`);
-      setResults(response.data);
+      const { data: quiz, error: quizError } = await supabase
+        .from("quizzes")
+        .select("id,title")
+        .eq("id", quizId)
+        .single();
+      if (quizError) {
+        throw quizError;
+      }
+
+      const { data: attempts, error: attemptsError } = await supabase
+        .from("attempts")
+        .select("id,participant_id,score,total_questions,percentage,created_at,profiles(full_name,email)")
+        .eq("quiz_id", quizId)
+        .order("created_at", { ascending: false });
+
+      if (attemptsError) {
+        throw attemptsError;
+      }
+
+      const totalAttempts = attempts?.length || 0;
+      const averageScorePercentage = totalAttempts
+        ? Math.round(attempts.reduce((sum, row) => sum + row.percentage, 0) / totalAttempts)
+        : 0;
+
+      setResults({
+        quiz,
+        analytics: {
+          totalAttempts,
+          averageScorePercentage,
+        },
+        attempts: (attempts || []).map((attempt) => ({
+          id: attempt.id,
+          participant: {
+            name: attempt.profiles?.full_name || "Unknown",
+            email: attempt.profiles?.email || "",
+          },
+          score: attempt.score,
+          totalQuestions: attempt.total_questions,
+          percentage: attempt.percentage,
+        })),
+      });
     } catch (err) {
       setResults(null);
-      setError(err.response?.data?.message || "Unable to load quiz results");
+      setError(err.message || "Unable to load quiz results");
     }
   };
 

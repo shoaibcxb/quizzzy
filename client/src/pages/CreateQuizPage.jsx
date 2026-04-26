@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import api from "../api/client";
+import { supabase } from "../lib/supabase";
 
 const makeQuestion = () => ({
   prompt: "",
@@ -26,10 +26,58 @@ const CreateQuizPage = () => {
     setError("");
     setSubmitting(true);
     try {
-      await api.post("/quizzes", { title, description, isPublic, questions });
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+      if (userError || !user) {
+        throw new Error("You must be logged in");
+      }
+
+      const { data: quiz, error: quizError } = await supabase
+        .from("quizzes")
+        .insert({
+          title,
+          description,
+          is_public: isPublic,
+          owner_id: user.id,
+        })
+        .select("id")
+        .single();
+
+      if (quizError) {
+        throw quizError;
+      }
+
+      for (const question of questions) {
+        const { data: insertedQuestion, error: questionError } = await supabase
+          .from("questions")
+          .insert({
+            quiz_id: quiz.id,
+            prompt: question.prompt,
+          })
+          .select("id")
+          .single();
+
+        if (questionError) {
+          throw questionError;
+        }
+
+        const choicesPayload = question.choices.map((choiceText, index) => ({
+          question_id: insertedQuestion.id,
+          choice_text: choiceText,
+          is_correct: index === question.correctAnswerIndex,
+        }));
+
+        const { error: choiceError } = await supabase.from("choices").insert(choicesPayload);
+        if (choiceError) {
+          throw choiceError;
+        }
+      }
+
       navigate("/");
     } catch (err) {
-      setError(err.response?.data?.message || "Unable to create quiz");
+      setError(err.message || "Unable to create quiz");
     } finally {
       setSubmitting(false);
     }

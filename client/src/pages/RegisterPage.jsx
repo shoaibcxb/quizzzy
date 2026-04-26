@@ -1,13 +1,31 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import api from "../api/client";
 import { useAuth } from "../context/AuthContext";
+
+const getErrorMessage = (error, fallback) => error?.message || error?.response?.data?.message || fallback;
+
+const getRegisterErrorMessage = (error) => {
+  const baseMessage = getErrorMessage(error, "Unable to register");
+  const normalizedMessage = baseMessage.toLowerCase();
+  const errorCode = `${error?.code || error?.error_code || ""}`.toLowerCase();
+
+  const isEmailRateLimited =
+    errorCode === "over_email_send_rate_limit" ||
+    normalizedMessage.includes("email rate limit exceeded") ||
+    (normalizedMessage.includes("security purposes") && normalizedMessage.includes("request this after"));
+
+  if (isEmailRateLimited) {
+    return "Too many signup attempts were made. Please wait a minute before trying again.";
+  }
+
+  return baseMessage;
+};
 
 const RegisterPage = () => {
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const { login } = useAuth();
+  const { registerWithPassword } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (event) => {
@@ -15,11 +33,10 @@ const RegisterPage = () => {
     setError("");
     setSubmitting(true);
     try {
-      const response = await api.post("/auth/register", form);
-      login(response.data);
+      await registerWithPassword(form);
       navigate("/");
     } catch (err) {
-      setError(err.response?.data?.message || "Unable to register");
+      setError(getRegisterErrorMessage(err));
     } finally {
       setSubmitting(false);
     }

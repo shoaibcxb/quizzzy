@@ -1,35 +1,53 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import api from "../api/client";
+import { supabase } from "../lib/supabase";
 
 const AuthContext = createContext(null);
+const authCallbackUrl = `${window.location.origin}/auth/callback`;
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem("quizzy_token");
-    if (!token) {
+    supabase.auth.getSession().then(({ data }) => {
+      setUser(data.session?.user ?? null);
       setLoading(false);
-      return;
-    }
-    api
-      .get("/auth/me")
-      .then((response) => setUser(response.data.user))
-      .catch(() => {
-        localStorage.removeItem("quizzy_token");
-        setUser(null);
-      })
-      .finally(() => setLoading(false));
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
-  const login = (payload) => {
-    localStorage.setItem("quizzy_token", payload.token);
-    setUser(payload.user);
+  const loginWithPassword = async ({ email, password }) => {
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
+      throw error;
+    }
   };
 
-  const logout = () => {
-    localStorage.removeItem("quizzy_token");
+  const registerWithPassword = async ({ name, email, password }) => {
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: name,
+        },
+        emailRedirectTo: authCallbackUrl,
+      },
+    });
+    if (error) {
+      throw error;
+    }
+  };
+
+  const logout = async () => {
+    await supabase.auth.signOut();
     setUser(null);
   };
 
@@ -38,7 +56,8 @@ export const AuthProvider = ({ children }) => {
       user,
       loading,
       isAuthenticated: Boolean(user),
-      login,
+      loginWithPassword,
+      registerWithPassword,
       logout,
     }),
     [user, loading]
